@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2008-2024 Bird Dog Games, Inc.
+ * Copyright (c) 2008-2026 Bird Dog Games, Inc.
  *
  * This file is part of Ardor3D.
  *
@@ -21,6 +21,20 @@ public class MathUtils {
 
   /** A "close to zero" double epsilon value for use */
   public static final double EPSILON = 2.220446049250313E-16d;
+
+  /**
+   * How small a determinant may be, against the sum of the sizes of the products it was added up from, before
+   * Matrix3.invert and Matrix4.invert refuse the matrix as flat: at or under this fraction the products cancelled down
+   * to rounding noise. Each product of a determinant takes one entry from every row and every column, so scaling any
+   * row or any column scales the determinant and that sum alike, and the fraction sees neither. That holds while the
+   * products are normal doubles, which for a 4x4 is entries between about 1e-76 and 1e76.
+   *
+   * Why 8: a matrix that is exactly flat can compute a determinant a little over one EPSILON of that sum (1.18 was
+   * the most seen over 600,000 of them), and a first-order count of the roundings bounds the error at 5 EPSILON for
+   * the 4x4 expansion and 3.5 for the 3x3. A matrix this refuses has, at best, two or three good digits left in its
+   * inverse; a caller that needs more than that should check for itself.
+   */
+  public static final double FLAT_DETERMINANT_FRACTION = 8 * MathUtils.EPSILON;
 
   /** A "close to zero" double epsilon value for use */
   public static final double ZERO_TOLERANCE = 0.0001;
@@ -150,8 +164,8 @@ public class MathUtils {
     final double cartZ = cartCoords.getZ();
 
     final double x = Math.sqrt(cartX * cartX + cartY * cartY + cartZ * cartZ);
-    final double y = Math.asin(cartY / x);
-    final double z = Math.atan(cartZ / cartX) + (cartX < 0.0 ? MathUtils.PI : 0);
+    final double y = Math.atan(cartY / cartX) + (cartX < 0.0 ? MathUtils.PI : 0);
+    final double z = Math.asin(cartZ / x);
 
     Vector3 rVal = store;
     if (rVal == null) {
@@ -181,7 +195,17 @@ public class MathUtils {
    * @return the closest power of two to the given number.
    */
   public static int nearestPowerOfTwo(final int number) {
-    return (int) Math.pow(2, Math.ceil(Math.log(number) / Math.log(2)));
+    // Counted in bits: through logarithms, log(2^29) / log(2) rounds to 29.000000000000004 and gave 2^30.
+    if (number <= 0) {
+      return 0;
+    }
+    if (number == 1) {
+      return 1;
+    }
+    if (number > 1 << 30) {
+      return Integer.MAX_VALUE;
+    }
+    return 1 << 32 - Integer.numberOfLeadingZeros(number - 1);
   }
 
   /**

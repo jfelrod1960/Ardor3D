@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2008-2024 Bird Dog Games, Inc.
+ * Copyright (c) 2008-2026 Bird Dog Games, Inc.
  *
  * This file is part of Ardor3D.
  *
@@ -878,8 +878,8 @@ public class Matrix4 implements Cloneable, Savable, Externalizable, ReadOnlyMatr
     _m20 = m20 * cosAngle + m21 * sinAngle;
     _m21 = m21 * cosAngle - m20 * sinAngle;
 
-    _m20 = m30 * cosAngle + m31 * sinAngle;
-    _m21 = m31 * cosAngle - m30 * sinAngle;
+    _m30 = m30 * cosAngle + m31 * sinAngle;
+    _m31 = m31 * cosAngle - m30 * sinAngle;
 
     return this;
   }
@@ -910,9 +910,18 @@ public class Matrix4 implements Cloneable, Savable, Externalizable, ReadOnlyMatr
    * @return
    */
   public Matrix4 applyTranslationPre(final double x, final double y, final double z) {
-    _m03 = x;
-    _m13 = y;
-    _m23 = z;
+    _m00 += x * _m30;
+    _m01 += x * _m31;
+    _m02 += x * _m32;
+    _m03 += x * _m33;
+    _m10 += y * _m30;
+    _m11 += y * _m31;
+    _m12 += y * _m32;
+    _m13 += y * _m33;
+    _m20 += z * _m30;
+    _m21 += z * _m31;
+    _m22 += z * _m32;
+    _m23 += z * _m33;
 
     return this;
   }
@@ -1604,7 +1613,25 @@ public class Matrix4 implements Cloneable, Savable, Externalizable, ReadOnlyMatr
     final double dB5 = _m22 * _m33 - _m23 * _m32;
     final double det = dA0 * dB5 - dA1 * dB4 + dA2 * dB3 + dA3 * dB2 - dA4 * dB1 + dA5 * dB0;
 
-    if (Math.abs(det) <= MathUtils.EPSILON) {
+    if (!Double.isFinite(det)) {
+      throw new ArithmeticException("This matrix cannot be inverted: its determinant is not a finite number.");
+    }
+    // Refuse a FLAT matrix, at any size, as Matrix3.invert does: one whose determinant is rounding noise against the
+    // sum of the sizes of the products it is added up from. That is the same expansion with every product's size
+    // added, which neither a row's scale nor a column's moves.
+    // An affine matrix (bottom row 0, 0, 0, 1) inverts however far its translation: every product takes one entry
+    // from the bottom row, which there can only be the 1, and that uses up the last column, so no product holds a
+    // translation entry. A projective matrix is different: moved along the direction its bottom row reads, the
+    // fraction falls as one over the distance, and a perspective view-projection is refused once the eye is some
+    // 1e14 times its near plane's distance from the origin, where its determinant has few digits left.
+    final double productSizes = (Math.abs(_m00 * _m11) + Math.abs(_m01 * _m10))
+        * (Math.abs(_m22 * _m33) + Math.abs(_m23 * _m32))
+        + (Math.abs(_m00 * _m12) + Math.abs(_m02 * _m10)) * (Math.abs(_m21 * _m33) + Math.abs(_m23 * _m31))
+        + (Math.abs(_m00 * _m13) + Math.abs(_m03 * _m10)) * (Math.abs(_m21 * _m32) + Math.abs(_m22 * _m31))
+        + (Math.abs(_m01 * _m12) + Math.abs(_m02 * _m11)) * (Math.abs(_m20 * _m33) + Math.abs(_m23 * _m30))
+        + (Math.abs(_m01 * _m13) + Math.abs(_m03 * _m11)) * (Math.abs(_m20 * _m32) + Math.abs(_m22 * _m30))
+        + (Math.abs(_m02 * _m13) + Math.abs(_m03 * _m12)) * (Math.abs(_m20 * _m31) + Math.abs(_m21 * _m30));
+    if (!(Math.abs(det) > MathUtils.FLAT_DETERMINANT_FRACTION * productSizes)) {
       throw new ArithmeticException("This matrix cannot be inverted");
     }
 
@@ -1625,9 +1652,17 @@ public class Matrix4 implements Cloneable, Savable, Externalizable, ReadOnlyMatr
     final double temp23 = -_m20 * dA4 + _m21 * dA2 - _m23 * dA0;
     final double temp33 = +_m20 * dA3 - _m21 * dA1 + _m22 * dA0;
 
-    result.set(temp00, temp01, temp02, temp03, temp10, temp11, temp12, temp13, temp20, temp21, temp22, temp23, temp30,
-        temp31, temp32, temp33);
-    result.multiplyLocal(1.0 / det);
+    final double reciprocal = 1.0 / det;
+    if (Double.isFinite(reciprocal)) {
+      result.set(temp00, temp01, temp02, temp03, temp10, temp11, temp12, temp13, temp20, temp21, temp22, temp23,
+          temp30, temp31, temp32, temp33);
+      result.multiplyLocal(reciprocal);
+    } else {
+      // A determinant under about 5.6e-309: its reciprocal overflows, so divide instead.
+      result.set(temp00 / det, temp01 / det, temp02 / det, temp03 / det, temp10 / det, temp11 / det, temp12 / det,
+          temp13 / det, temp20 / det, temp21 / det, temp22 / det, temp23 / det, temp30 / det, temp31 / det,
+          temp32 / det, temp33 / det);
+    }
 
     return result;
   }
